@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import {
   GitBranch, ImagePlus, Link as LinkIcon, Loader2, MessageSquare, Sparkles, X,
 } from 'lucide-react'
@@ -39,68 +39,68 @@ const PostImagePicker = React.memo(function PostImagePicker({
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   return (
-      <div>
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="label mb-0">Images (optional)</span>
-          <span className="text-[10px] text-dim">
-            {images.length}/{POST_MAX_IMAGES}
-          </span>
-        </div>
-
-        <input
-          ref={fileInputRef}
-          id="post-images"
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          multiple
-          className="sr-only"
-          onChange={e => onAdd(e.target.files)}
-        />
-
-        {images.length > 0 && (
-          <ul className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {images.map((image, index) => (
-              <li
-                key={image.id}
-                className="group relative aspect-square overflow-hidden rounded-md border border-line bg-elevated"
-              >
-                <img
-                  src={image.preview}
-                  alt={`Selected image ${index + 1}`}
-                  className="h-full w-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => onRemove(image.id)}
-                  aria-label={`Remove image ${index + 1}`}
-                  className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-canvas/90 text-muted transition-colors hover:text-danger"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={images.length >= POST_MAX_IMAGES || isUploading}
-          className="btn btn-outline btn-sm"
-        >
-          <ImagePlus className="h-3.5 w-3.5" />
-          {images.length === 0 ? 'Add images' : 'Add more'}
-        </button>
-        <p className="mt-1.5 text-[10.5px] leading-relaxed text-dim">
-          PNG, JPEG, WebP or GIF · up to 5 MB each · {POST_MAX_IMAGES} images maximum.
-          They are stored with your post.
-        </p>
-        {error && (
-          <p role="alert" className="mt-1.5 text-[11.5px] text-danger">
-            {error}
-          </p>
-        )}
+    <div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="label mb-0">Images (optional)</span>
+        <span className="text-[10px] text-dim">
+          {images.length}/{POST_MAX_IMAGES}
+        </span>
       </div>
+
+      <input
+        ref={fileInputRef}
+        id="post-images"
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        className="sr-only"
+        onChange={e => onAdd(e.target.files)}
+      />
+
+      {images.length > 0 && (
+        <ul className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {images.map((image, index) => (
+            <li
+              key={image.id}
+              className="group relative aspect-square overflow-hidden rounded-md border border-line bg-elevated"
+            >
+              <img
+                src={image.preview}
+                alt={`Selected image ${index + 1}`}
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => onRemove(image.id)}
+                aria-label={`Remove image ${index + 1}`}
+                className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-canvas/90 text-muted transition-colors hover:text-danger"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={images.length >= POST_MAX_IMAGES || isUploading}
+        className="btn btn-outline btn-sm"
+      >
+        <ImagePlus className="h-3.5 w-3.5" />
+        {images.length === 0 ? 'Add images' : 'Add more'}
+      </button>
+      <p className="mt-1.5 text-[10.5px] leading-relaxed text-dim">
+        PNG, JPEG, WebP or GIF · up to 5 MB each · {POST_MAX_IMAGES} images maximum.
+        They are stored with your post.
+      </p>
+      {error && (
+        <p role="alert" className="mt-1.5 text-[11.5px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
   )
 })
 
@@ -118,19 +118,12 @@ export default function CreatePostModal() {
   const [isUploading, setIsUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
 
-  // Object URLs are revoked when an image is removed and on close, so a
-  // discarded draft never leaks blob memory.
-  const imagesRef = useRef<PendingImage[]>([])
-  useEffect(() => {
-    imagesRef.current = images
-  }, [images])
-
   // Every close path (Cancel, close button, Escape, overlay click, submit)
   // funnels through `close`, so the draft returns to its initial state and
   // reopening the modal starts a clean composition.
   const resetForm = () => {
-    imagesRef.current.forEach(image => URL.revokeObjectURL(image.preview))
-    imagesRef.current = []
+    // Object URLs are revoked here so a discarded draft never leaks blob memory.
+    images.forEach(image => URL.revokeObjectURL(image.preview))
     setImages([])
     setUploadError('')
     setIsUploading(false)

@@ -22,13 +22,6 @@ const PREFIXES = {
   discussion: 'discussion-images/',
 } as const
 
-type UploadKind = keyof typeof PREFIXES
-
-/** The `kind` form field, defaulting to announcements (the original caller). */
-function resolveKind(value: FormDataEntryValue | null): UploadKind {
-  return value === 'discussion' ? 'discussion' : 'announcement'
-}
-
 /**
  * Uploads one image to Cloudflare R2.
  *
@@ -57,7 +50,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid upload request.' }, { status: 400 })
   }
 
-  const kind = resolveKind(formData.get('kind'))
+  // An absent or unknown value keeps the original announcement behaviour.
+  const kind = formData.get('kind') === 'discussion' ? 'discussion' : 'announcement'
 
   if (kind === 'announcement') {
     const { data: profile, error: profileError } = await supabase

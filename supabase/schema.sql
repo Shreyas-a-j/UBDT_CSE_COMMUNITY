@@ -228,17 +228,12 @@ create table if not exists public.posts (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   -- Up to four public R2 URLs attached to a post (see
   -- 2026102801_post_images.sql). The bytes live in R2; the row keeps the URLs.
-  image_urls text[] not null default '{}'
-);
-
-alter table public.posts
-  drop constraint if exists posts_image_urls_check;
-alter table public.posts
-  add constraint posts_image_urls_check
-  check (
+  image_urls text[] not null default '{}',
+  constraint posts_image_urls_check check (
     array_length(image_urls, 1) is null
     or array_length(image_urls, 1) between 1 and 4
-  );
+  )
+);
 
 -- =========================================================
 -- 5. Comments

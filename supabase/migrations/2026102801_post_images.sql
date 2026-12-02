@@ -19,22 +19,13 @@
 alter table public.posts
   add column if not exists image_urls text[] not null default '{}';
 
-do $$
-begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'posts_image_urls_check'
-      and conrelid = 'public.posts'::regclass
-  ) then
-    alter table public.posts
-      add constraint posts_image_urls_check
-      check (
-        array_length(image_urls, 1) is null
-        or array_length(image_urls, 1) between 1 and 4
-      );
-  end if;
-end $$;
+alter table public.posts
+  drop constraint if exists posts_image_urls_check;
+alter table public.posts
+  add constraint posts_image_urls_check check (
+    array_length(image_urls, 1) is null
+    or array_length(image_urls, 1) between 1 and 4
+  );
 
 comment on column public.posts.image_urls is
   'Up to four public R2 image URLs attached to a post, stored with its text.';

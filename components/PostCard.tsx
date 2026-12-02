@@ -432,13 +432,11 @@ export default function PostCard({ post, isPopular = false }: PostCardProps) {
 
       {postImages.length > 0 && (
         <div
-          className={`mt-3.5 grid gap-2 ${
-            postImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
-          }`}
+          className={`mt-3.5 grid gap-2 ${postImages.length > 1 ? 'grid-cols-2' : ''}`}
         >
           {postImages.map((src, index) => (
             <a
-              key={`${src}-${index}`}
+              key={src}
               href={src}
               target="_blank"
               rel="noopener noreferrer"
