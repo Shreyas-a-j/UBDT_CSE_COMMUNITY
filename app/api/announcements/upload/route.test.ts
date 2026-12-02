@@ -44,9 +44,14 @@ const ENV_KEYS = [
 
 const previousEnv = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]))
 
-function uploadRequest(bytes: number, type = 'image/png'): NextRequest {
+function uploadRequest(
+  bytes: number,
+  type = 'image/png',
+  kind?: 'announcement' | 'discussion'
+): NextRequest {
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(bytes)], { type }), 'photo.png')
+  if (kind) form.append('kind', kind)
   return { formData: async () => form } as unknown as NextRequest
 }
 
@@ -90,5 +95,26 @@ describe('POST /api/announcements/upload', () => {
 
     expect(response.status).toBe(403)
     expect(state.fetch).not.toHaveBeenCalled()
+  })
+
+  it('writes announcement images under the announcements prefix', async () => {
+    const response = await POST(uploadRequest(5))
+
+    expect(response.status).toBe(200)
+    const [endpoint] = state.fetch.mock.calls[0] as [string]
+    expect(endpoint).toContain('/announcements/')
+  })
+
+  it('lets a signed-in member upload a discussion image under its own prefix', async () => {
+    // The discussion kind is not faculty-gated: any signed-in member may
+    // attach an image to their own post.
+    state.profile = { role: 'student', faculty_status: 'none' }
+
+    const response = await POST(uploadRequest(5, 'image/png', 'discussion'))
+
+    expect(response.status).toBe(200)
+    const [endpoint] = state.fetch.mock.calls[0] as [string]
+    expect(endpoint).toContain('/discussion-images/')
+    expect(endpoint).not.toContain('/announcements/')
   })
 })

@@ -72,6 +72,7 @@ export default function PostCard({ post, isPopular = false }: PostCardProps) {
   const isPinned = pinnedPostIds.has(post.id)
   const isPinPending = pinPendingIds.has(post.id)
   const postComments = comments.filter(c => c.post_id === post.id)
+  const postImages = post.image_urls ?? []
 
   const pinExpiresMs = post.pin_expires_at ? Date.parse(post.pin_expires_at) : Number.NaN
   const isPinActive =
@@ -428,6 +429,34 @@ export default function PostCard({ post, isPopular = false }: PostCardProps) {
       <p className="mt-2 max-w-[68ch] whitespace-pre-line text-[14px] leading-relaxed text-muted">
         <LinkifiedText text={post.body} />
       </p>
+
+      {postImages.length > 0 && (
+        <div
+          className={`mt-3.5 grid gap-2 ${
+            postImages.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+          }`}
+        >
+          {postImages.map((src, index) => (
+            <a
+              key={`${src}-${index}`}
+              href={src}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`block overflow-hidden rounded-md border border-line bg-elevated ${
+                postImages.length === 3 && index === 0 ? 'col-span-2' : ''
+              }`}
+            >
+              <img
+                src={src}
+                alt={`${post.title} — attachment ${index + 1} of ${postImages.length}`}
+                loading="lazy"
+                decoding="async"
+                className="h-full max-h-[320px] w-full object-cover transition-transform duration-300 hover:scale-[1.01]"
+              />
+            </a>
+          ))}
+        </div>
+      )}
 
       {isShowcase && (post.demo_url || post.github_url || (post.tech_stack?.length ?? 0) > 0) && (
         <div className="mt-4 flex flex-col gap-3 rounded-md border border-line bg-elevated/50 p-3.5">

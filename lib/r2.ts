@@ -12,6 +12,11 @@ export interface R2Config {
   accountId: string
   bucketName: string
   publicDomain: string
+  /**
+   * Optional S3-compatible base URL (a local MinIO, for instance). Left unset
+   * in every deployed environment, where objects go to Cloudflare R2.
+   */
+  endpoint?: string
 }
 
 /** Parses the R2 environment exactly as the upload route always has. */
@@ -26,12 +31,37 @@ export function r2Config(): R2Config | null {
     return null
   }
 
-  return { accessKeyId, secretAccessKey, accountId, bucketName, publicDomain }
+  // Optional and never required: without it the Cloudflare endpoint is used.
+  const endpoint = process.env.R2_ENDPOINT?.replace(/[<>]/g, '').trim().replace(/\/+$/, '')
+
+  return {
+    accessKeyId,
+    secretAccessKey,
+    accountId,
+    bucketName,
+    publicDomain,
+    ...(endpoint ? { endpoint } : {}),
+  }
 }
 
 /** The S3-compatible object URL for a key inside the configured bucket. */
 export function r2ObjectEndpoint(config: R2Config, key: string): string {
+  if (config.endpoint) return `${config.endpoint}/${config.bucketName}/${key}`
   return `https://${config.accountId}.r2.cloudflarestorage.com/${config.bucketName}/${key}`
+}
+
+/**
+ * The public URL an object is served from.
+ *
+ * A `NEXT_PUBLIC_R2_PUBLIC_DOMAIN` without a scheme keeps the https default
+ * every deployment uses; a value that carries a scheme (a local S3 origin such
+ * as `http://127.0.0.1:9100/community`) keeps it.
+ */
+export function r2PublicUrl(config: R2Config, key: string): string {
+  const match = /^(https?):\/\//i.exec(config.publicDomain)
+  const scheme = match ? match[1].toLowerCase() : 'https'
+  const domain = config.publicDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  return `${scheme}://${domain}/${key}`
 }
 
 function normalizeDomain(publicDomain: string): string {
