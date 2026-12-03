@@ -161,7 +161,7 @@ describe('Faculty directory is the People directory', () => {
     // Faculty profiles must have one rendering path, not two subtly different
     // directories. /faculty is retained only as a stable link target.
     const fs = require('fs')
-    const facultyPage = fs.readFileSync('/home/shreyas/Downloads/antigravity_projects/community/app/faculty/page.tsx', 'utf-8')
+    const facultyPage = fs.readFileSync('app/faculty/page.tsx', 'utf-8')
 
     expect(facultyPage).toContain("redirect('/people?filter=faculty')")
     expect(facultyPage).not.toContain('FACULTY_COLUMNS')
@@ -171,7 +171,7 @@ describe('Faculty directory is the People directory', () => {
     // Directory column strings must never reference a public email column,
     // even if the DB has one. Verification comes from a boolean RPC instead.
     const fs = require('fs')
-    const peoplePage = fs.readFileSync('/home/shreyas/Downloads/antigravity_projects/community/app/people/page.tsx', 'utf-8')
+    const peoplePage = fs.readFileSync('app/people/page.tsx', 'utf-8')
 
     const peopleColsMatch = peoplePage.match(/PEOPLE_COLUMNS\s*=\s*'([^']+)'/)
     expect(peopleColsMatch).not.toBeNull()

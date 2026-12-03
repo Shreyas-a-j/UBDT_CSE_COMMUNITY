@@ -98,6 +98,11 @@ export interface Post {
   title: string
   body: string
   image_url: string | null
+  /**
+   * Public R2 URLs of the images attached to this post, in display order (at
+   * most four). Stored in public.posts.image_urls alongside the text.
+   */
+  image_urls?: string[]
   github_url: string | null
   demo_url: string | null
   tech_stack: string[]

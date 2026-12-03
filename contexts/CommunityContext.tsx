@@ -32,6 +32,7 @@ import {
   resolveGraduationYear,
   resolveMemberType,
 } from '@/lib/profile'
+import { normalizePostImageUrls } from '@/lib/logic/postImages'
 import { sanitizeText } from '@/lib/validation'
 import { validateUSN } from '@/lib/utils'
 
@@ -244,6 +245,7 @@ export function mapPost(row: Record<string, unknown>): Post {
     title: String(row.title ?? ''),
     body: String(row.body ?? ''),
     image_url: (row.image_url as string | null) ?? null,
+    image_urls: normalizePostImageUrls(row.image_urls),
     github_url: (row.github_url as string | null) ?? null,
     demo_url: (row.demo_url as string | null) ?? null,
     tech_stack: Array.isArray(row.tech_stack) ? (row.tech_stack as string[]) : [],
@@ -838,6 +840,7 @@ export function CommunityProvider({ children }: { children: React.ReactNode }) {
       title: sanitizeText(postData.title, 200),
       body: sanitizeText(postData.body, 8000),
       image_url: postData.image_url,
+      image_urls: postData.image_urls ?? [],
       github_url: postData.github_url,
       demo_url: postData.demo_url,
       tech_stack: postData.tech_stack,

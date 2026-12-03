@@ -1,9 +1,108 @@
 'use client'
 
-import React, { useState } from 'react'
-import { GitBranch, Link as LinkIcon, MessageSquare, Sparkles } from 'lucide-react'
+import React, { useCallback, useRef, useState } from 'react'
+import {
+  GitBranch, ImagePlus, Link as LinkIcon, Loader2, MessageSquare, Sparkles, X,
+} from 'lucide-react'
 import { useCommunity } from '@/contexts/CommunityContext'
 import Modal, { ModalCloseButton } from '@/components/Modal'
+import { compressAndTokenize } from '@/lib/imageProcessing'
+import { uploadDiscussionImage } from '@/lib/r2Upload'
+import { POST_MAX_IMAGES, validatePostImage } from '@/lib/logic/postImages'
+
+interface PendingImage {
+  id: string
+  file: File
+  preview: string
+}
+
+/**
+ * The discussion image picker.
+ *
+ * Its own memoised component on purpose: the modal re-renders on every
+ * keystroke in the title, details and tags, and redrawing the picker subtree
+ * each time is wasted work. Its props change only when the selection does.
+ */
+const PostImagePicker = React.memo(function PostImagePicker({
+  images,
+  isUploading,
+  error,
+  onAdd,
+  onRemove,
+}: {
+  images: PendingImage[]
+  isUploading: boolean
+  error: string
+  onAdd: (files: FileList | null) => void
+  onRemove: (id: string) => void
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="label mb-0">Images (optional)</span>
+        <span className="text-[10px] text-dim">
+          {images.length}/{POST_MAX_IMAGES}
+        </span>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        id="post-images"
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        className="sr-only"
+        onChange={e => onAdd(e.target.files)}
+      />
+
+      {images.length > 0 && (
+        <ul className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {images.map((image, index) => (
+            <li
+              key={image.id}
+              className="group relative aspect-square overflow-hidden rounded-md border border-line bg-elevated"
+            >
+              <img
+                src={image.preview}
+                alt={`Selected image ${index + 1}`}
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => onRemove(image.id)}
+                aria-label={`Remove image ${index + 1}`}
+                className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-canvas/90 text-muted transition-colors hover:text-danger"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={images.length >= POST_MAX_IMAGES || isUploading}
+        className="btn btn-outline btn-sm"
+      >
+        <ImagePlus className="h-3.5 w-3.5" />
+        {images.length === 0 ? 'Add images' : 'Add more'}
+      </button>
+      <p className="mt-1.5 text-[10.5px] leading-relaxed text-dim">
+        PNG, JPEG, WebP or GIF · up to 5 MB each · {POST_MAX_IMAGES} images maximum.
+        They are stored with your post.
+      </p>
+      {error && (
+        <p role="alert" className="mt-1.5 text-[11.5px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+})
 
 export default function CreatePostModal() {
   const { isCreatePostOpen, setIsCreatePostOpen, createPost } = useCommunity()
@@ -15,11 +114,19 @@ export default function CreatePostModal() {
   const [githubUrl, setGithubUrl] = useState('')
   const [demoUrl, setDemoUrl] = useState('')
   const [techStackStr, setTechStackStr] = useState('')
+  const [images, setImages] = useState<PendingImage[]>([])
+  const [isUploading, setIsUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
 
   // Every close path (Cancel, close button, Escape, overlay click, submit)
   // funnels through `close`, so the draft returns to its initial state and
   // reopening the modal starts a clean composition.
   const resetForm = () => {
+    // Object URLs are revoked here so a discarded draft never leaks blob memory.
+    images.forEach(image => URL.revokeObjectURL(image.preview))
+    setImages([])
+    setUploadError('')
+    setIsUploading(false)
     setType('discussion')
     setTitle('')
     setBody('')
@@ -34,33 +141,82 @@ export default function CreatePostModal() {
     setIsCreatePostOpen(false)
   }
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const addImages = useCallback((files: FileList | null) => {
+    if (!files) return
+    const next: PendingImage[] = []
+    let error = ''
+
+    for (const file of Array.from(files)) {
+      if (images.length + next.length >= POST_MAX_IMAGES) {
+        error = `You can attach up to ${POST_MAX_IMAGES} images.`
+        break
+      }
+      const validationError = validatePostImage(file)
+      if (validationError) {
+        error = validationError
+        continue
+      }
+      next.push({
+        id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        preview: URL.createObjectURL(file),
+      })
+    }
+
+    if (next.length > 0) setImages(prev => [...prev, ...next])
+    setUploadError(error)
+  }, [images])
+
+  const removeImage = useCallback((id: string) => {
+    setImages(prev => {
+      const target = prev.find(image => image.id === id)
+      if (target) URL.revokeObjectURL(target.preview)
+      return prev.filter(image => image.id !== id)
+    })
+  }, [])
+
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!title.trim() || !body.trim()) return
+    if (!title.trim() || !body.trim() || isUploading) return
 
     const tags = tagsStr.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean)
     const techStack = techStackStr.split(',').map(t => t.trim()).filter(Boolean)
 
-    createPost({
-      type,
-      title: title.trim(),
-      body: body.trim(),
-      tags: tags.length ? tags : ['General', 'CSE'],
-      image_url: null,
-      github_url: githubUrl.trim() || null,
-      demo_url: demoUrl.trim() || null,
-      tech_stack: techStack,
-      target_years: [1, 2, 3, 4],
-      author_id: '',
-    })
+    setUploadError('')
+    setIsUploading(true)
+    try {
+      // Compress in the browser, then store the bytes in R2 through the
+      // member-gated route; the post row keeps only the public URLs.
+      const imageUrls: string[] = []
+      for (const image of images) {
+        const { blob } = await compressAndTokenize(image.file)
+        imageUrls.push(await uploadDiscussionImage(blob, `${image.id}.webp`))
+      }
 
-    setTitle('')
-    setBody('')
-    setTagsStr('')
-    setGithubUrl('')
-    setDemoUrl('')
-    setTechStackStr('')
-    close()
+      await createPost({
+        type,
+        title: title.trim(),
+        body: body.trim(),
+        tags: tags.length ? tags : ['General', 'CSE'],
+        image_url: null,
+        image_urls: imageUrls,
+        github_url: githubUrl.trim() || null,
+        demo_url: demoUrl.trim() || null,
+        tech_stack: techStack,
+        target_years: [1, 2, 3, 4],
+        author_id: '',
+      })
+
+      close()
+    } catch (error) {
+      setUploadError(
+        error instanceof Error
+          ? error.message
+          : 'The images could not be uploaded. Try again.'
+      )
+    } finally {
+      setIsUploading(false)
+    }
   }
 
   return (
@@ -155,6 +311,16 @@ export default function CreatePostModal() {
             />
           </div>
 
+          {type === 'discussion' && (
+            <PostImagePicker
+              images={images}
+              isUploading={isUploading}
+              error={uploadError}
+              onAdd={addImages}
+              onRemove={removeImage}
+            />
+          )}
+
           {type === 'showcase' && (
             <div className="space-y-3 rounded-md border border-line bg-elevated/50 p-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -221,10 +387,16 @@ export default function CreatePostModal() {
           </button>
           <button
             type="submit"
-            disabled={!title.trim() || !body.trim()}
+            disabled={!title.trim() || !body.trim() || isUploading}
             className="btn btn-accent"
           >
-            Publish {type === 'showcase' ? 'showcase' : 'post'}
+            {isUploading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Uploading…
+              </>
+            ) : (
+              <>Publish {type === 'showcase' ? 'showcase' : 'post'}</>
+            )}
           </button>
         </div>
       </form>

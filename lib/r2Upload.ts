@@ -99,15 +99,16 @@ export async function uploadToR2(blob: Blob, path: string): Promise<string> {
 }
 
 /**
- * Uploads one announcement image through the faculty-gated server route
- * (`/api/announcements/upload`).
- *
- * The generic avatar endpoints are anonymous and always write `avatars/`
- * keys, so announcements use their own route: it re-checks the caller's
- * database role, validates the MIME type and size, and writes only under
- * `announcements/`.
+ * Sends one compressed image to a server upload route as multipart form data
+ * and returns the public URL the route stored it under. The route decides who
+ * may upload and which key prefix it writes to; `kind` selects that branch.
  */
-export async function uploadAnnouncementImage(blob: Blob, filename?: string): Promise<string> {
+async function uploadImageThroughRoute(
+  route: string,
+  blob: Blob,
+  filename?: string,
+  kind?: 'announcement' | 'discussion'
+): Promise<string> {
   const extension =
     blob.type === 'image/png'
       ? 'png'
@@ -120,8 +121,9 @@ export async function uploadAnnouncementImage(blob: Blob, filename?: string): Pr
 
   const formData = new FormData()
   formData.append('file', blob, name)
+  if (kind) formData.append('kind', kind)
 
-  const response = await fetch('/api/announcements/upload', {
+  const response = await fetch(route, {
     method: 'POST',
     body: formData,
   })
@@ -137,4 +139,27 @@ export async function uploadAnnouncementImage(blob: Blob, filename?: string): Pr
   }
 
   return result.publicUrl
+}
+
+/**
+ * Uploads one announcement image through the faculty-gated server route
+ * (`/api/announcements/upload`).
+ *
+ * The generic avatar endpoints are anonymous and always write `avatars/`
+ * keys, so announcements use their own route: it re-checks the caller's
+ * database role, validates the MIME type and size, and writes only under
+ * `announcements/`.
+ */
+export async function uploadAnnouncementImage(blob: Blob, filename?: string): Promise<string> {
+  return uploadImageThroughRoute('/api/announcements/upload', blob, filename)
+}
+
+/**
+ * Uploads one discussion image through the same route the announcement
+ * composer uses. The `discussion` kind lets any signed-in member upload and
+ * makes the route write under `discussion-images/`; the returned public URL is
+ * what the post row keeps in public.posts.image_urls.
+ */
+export async function uploadDiscussionImage(blob: Blob, filename?: string): Promise<string> {
+  return uploadImageThroughRoute('/api/announcements/upload', blob, filename, 'discussion')
 }

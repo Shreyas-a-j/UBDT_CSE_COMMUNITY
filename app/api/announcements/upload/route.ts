@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { AwsClient } from 'aws4fetch'
 import { createClient } from '@/lib/supabase/server'
 import { canPublishAnnouncements, validateAnnouncementImage } from '@/lib/logic/announcements'
-import { r2Config, r2ObjectEndpoint } from '@/lib/r2'
+import { r2Config, r2ObjectEndpoint, r2PublicUrl } from '@/lib/r2'
 
 /** File extensions for the accepted image types. */
 const EXTENSIONS: Record<string, string> = {
@@ -13,12 +13,23 @@ const EXTENSIONS: Record<string, string> = {
 }
 
 /**
- * Uploads one announcement image to Cloudflare R2.
+ * Key prefix per upload kind. Announcements and discussion posts share this
+ * route and its validation but never the same prefix, so an announcement's
+ * cleanup path can never reach a discussion image.
+ */
+const PREFIXES = {
+  announcement: 'announcements/',
+  discussion: 'discussion-images/',
+} as const
+
+/**
+ * Uploads one image to Cloudflare R2.
  *
- * Reuses the existing R2 architecture (the project has no Supabase Storage
- * bucket) but is deliberately separate from the older anonymous avatar
- * endpoints: this route requires a signed-in verified-faculty member, validates
- * the MIME type and the 5 MB limit, and writes only under `announcements/`.
+ * The project has no Supabase Storage bucket, so images use the existing R2
+ * architecture. One route serves both image-owning surfaces: the `kind` form
+ * field selects the key prefix and the rule that applies — verified faculty
+ * for `announcements/`, any signed-in member for `discussion-images/`. Both
+ * kinds pass the same MIME type and 5 MB validation.
  */
 export async function POST(req: NextRequest) {
   const supabase = await createClient()
@@ -32,28 +43,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Sign in to upload an image.' }, { status: 401 })
   }
 
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('role, faculty_status')
-    .eq('id', user.id)
-    .maybeSingle()
-
-  if (profileError) {
-    return NextResponse.json({ error: 'Could not verify your account.' }, { status: 500 })
-  }
-
-  if (!canPublishAnnouncements(profile)) {
-    return NextResponse.json(
-      { error: 'Only approved faculty can upload announcement images.' },
-      { status: 403 }
-    )
-  }
-
   let formData: FormData
   try {
     formData = await req.formData()
   } catch {
     return NextResponse.json({ error: 'Invalid upload request.' }, { status: 400 })
+  }
+
+  // An absent or unknown value keeps the original announcement behaviour.
+  const kind = formData.get('kind') === 'discussion' ? 'discussion' : 'announcement'
+
+  if (kind === 'announcement') {
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .select('role, faculty_status')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    if (profileError) {
+      return NextResponse.json({ error: 'Could not verify your account.' }, { status: 500 })
+    }
+
+    if (!canPublishAnnouncements(profile)) {
+      return NextResponse.json(
+        { error: 'Only approved faculty can upload announcement images.' },
+        { status: 403 }
+      )
+    }
   }
 
   const file = formData.get('file')
@@ -72,7 +88,7 @@ export async function POST(req: NextRequest) {
   }
 
   const extension = EXTENSIONS[file.type.toLowerCase()] ?? 'webp'
-  const key = `announcements/${crypto.randomUUID()}.${extension}`
+  const key = `${PREFIXES[kind]}${crypto.randomUUID()}.${extension}`
 
   const aws = new AwsClient({
     accessKeyId: config.accessKeyId,
@@ -109,7 +125,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Image upload failed: ${message}` }, { status: 502 })
   }
 
-  const cleanDomain = config.publicDomain.replace(/^https?:\/\//, '').replace(/\/$/, '')
-
-  return NextResponse.json({ publicUrl: `https://${cleanDomain}/${key}`, key })
+  return NextResponse.json({ publicUrl: r2PublicUrl(config, key), key })
 }
